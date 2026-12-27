@@ -12,14 +12,15 @@ const names = { '': 'now' };
 
 export const state = { live: null, metrics: [] };
 let shown = '';
+let routed = false;
 let current = {};
 let failures = 0;
 
 function recall(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }
 function remember(k, v) { try { localStorage.setItem(k, v); } catch { /* storage is off */ } }
 
-export async function api(path) {
-  const r = await fetch(`api/${path}`);
+export async function api(path, options) {
+  const r = await fetch(`api/${path}`, options);
   if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
   return r.json();
 }
@@ -46,7 +47,7 @@ function status() {
   const el = document.getElementById('status');
   const l = state.live;
   let on = 'off'; let text = 'Connecting';
-  if (failures > 1) text = 'Lost touch with this app’s server';
+  if (failures > 1 || (failures && !l)) text = 'Lost touch with this app’s server';
   else if (l && !l.configured) text = 'No gateway set';
   else if (l?.online) { on = 'on'; text = `Updated ${ago(l.now - l.ts)}`; } else if (l?.error) text = l.ts ? `Gateway quiet since ${ago(l.now - l.ts)}` : 'Gateway not answering';
   el.dataset.state = on;
@@ -56,7 +57,10 @@ function status() {
 let noticed = '';
 function notice() {
   const l = state.live; const out = [];
-  if (l && !l.configured) {
+  if (!l && failures) {
+    out.push(h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'Can’t reach your weather station. ')),
+      h('p', {}, 'Check that this device is on your home network or tailnet. The page fills in once it connects.')));
+  } else if (l && !l.configured) {
     out.push(h('div', { class: 'banner' }, h('p', {}, h('b', {}, 'Tell the app where your weather gateway is. ')),
       h('p', {}, 'Find its IP address in the WS View Plus app or your router, then run: ', h('code', {}, 'sudo snap set home-weather-station gateway=192.168.1.50'))));
   } else if (l?.error) {
@@ -71,14 +75,14 @@ function notice() {
 async function poll() {
   try {
     const was = state.live;
-    state.live = await api('live');
+    state.live = await api('live', { signal: AbortSignal.timeout(8000) });
     failures = 0;
     time.setZone(state.live.timezone);
     units.choose(units.choice, gatewayUnits());
     document.getElementById('name').textContent = state.live.name;
     const finished = was?.import.running && !state.live.import.running;
     if (!state.metrics.length || finished || Date.now() - metricsAt > 300000) await loadMetrics();
-    if (finished) route();
+    if (finished || (!was && routed)) route();
     else current.update?.();
   } catch (e) {
     failures++;
@@ -109,7 +113,8 @@ export function route() {
   document.querySelectorAll('[data-nav]').forEach((a) => {
     if (a.dataset.nav === (names[name] || name)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  current = view(main, rest.join('/'), new URLSearchParams(query)) || {};
+  routed = true;
+  current = (state.live && view(main, rest.join('/'), new URLSearchParams(query))) || {};
   const title = state.live?.name || 'Home weather';
   document.title = current.title ? `${current.title} · ${title}` : title;
   if (shown && page !== shown) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
@@ -124,7 +129,7 @@ const t = document.getElementById('theme');
 t.value = recall('theme');
 t.addEventListener('change', () => {
   remember('theme', t.value);
-  if (t.value) document.documentElement.dataset.theme = t.value; else delete document.documentElement.dataset.theme;
+  globalThis.showTheme(t.value);
 });
 
 addEventListener('hashchange', route);
@@ -133,3 +138,6 @@ route();
 status();
 setInterval(() => { if (!document.hidden) poll(); }, 10000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+
+// Browsers offer this only over HTTPS or on localhost.
+navigator.serviceWorker?.register('sw.js').catch((e) => console.warn('not available offline:', e));

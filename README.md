@@ -44,6 +44,19 @@ The usual LXD bridge allows that. Links in the app are relative, so it needs no
 There is no login. Anyone who can reach the port can see the weather and the
 station's details, so do not expose it to the internet.
 
+### As an app on your phone or computer
+
+The page can be installed as an app, with its own icon and window. Browsers only
+offer this over HTTPS, so open the tailnet address that pokapod gives you (or
+`http://localhost:8099` on the machine itself).
+
+- **Android, Chrome**: menu, then *Add to Home screen*, then *Install*.
+- **iPhone and iPad, Safari**: Share, then *Add to Home Screen*.
+- **Desktop Chrome or Edge**: the install button in the address bar.
+
+It takes its name from `station-name`. Readings always come live from the
+station, so away from your network and tailnet the app opens but shows no weather.
+
 ## Settings
 
 Set these with `sudo snap set home-weather-station name=value`.

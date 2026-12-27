@@ -39,6 +39,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/export.csv", s.export)
 	mux.HandleFunc("GET /api/windrose", s.windrose)
 	mux.HandleFunc("GET /api/station", s.station)
+	mux.HandleFunc("GET /manifest.webmanifest", s.manifest)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	files := http.FileServerFS(s.Web)
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +76,37 @@ func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
 		Now     int64  `json:"now"`
 		collector.Snapshot
 	}{s.Name, s.Version, time.Now().Unix(), snap})
+}
+
+// manifest lets browsers install the page as an app, named after the station.
+func (s *Server) manifest(w http.ResponseWriter, _ *http.Request) {
+	type icon struct {
+		Src     string `json:"src"`
+		Sizes   string `json:"sizes"`
+		Type    string `json:"type"`
+		Purpose string `json:"purpose,omitempty"`
+	}
+	w.Header().Set("Content-Type", "application/manifest+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	err := json.NewEncoder(w).Encode(map[string]any{
+		"id":               "./",
+		"name":             s.Name,
+		"short_name":       s.Name,
+		"description":      "Current conditions and history from your weather station",
+		"start_url":        "./",
+		"scope":            "./",
+		"display":          "standalone",
+		"background_color": "#edf1f4",
+		"theme_color":      "#edf1f4",
+		"icons": []icon{
+			{"icon-192.png", "192x192", "image/png", ""},
+			{"icon-512.png", "512x512", "image/png", ""},
+			{"icon-maskable-512.png", "512x512", "image/png", "maskable"},
+		},
+	})
+	if err != nil {
+		s.Log.Debug("writing a response", "err", err)
+	}
 }
 
 type metricInfo struct {

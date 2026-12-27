@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -180,6 +181,37 @@ func TestWithoutGateway(t *testing.T) {
 	for _, p := range []string{"/api/live", "/api/metrics", "/api/station", "/api/summary?key=solar", "/api/series?key=solar", "/api/windrose"} {
 		if code, body := a.get(p); code != 200 {
 			t.Errorf("%s: %d %s", p, code, body)
+		}
+	}
+}
+
+// TestInstallable checks the parts browsers need to install the page, and that
+// the service worker keeps every file the page loads.
+func TestInstallable(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := httptest.NewServer((&Server{Name: "Our \"yard\"", Web: web.FS, Log: log}).Handler())
+	defer srv.Close()
+	a := app{t, srv.URL}
+	_, body := a.get("/manifest.webmanifest")
+	var m struct {
+		Name  string
+		Icons []struct{ Src string }
+	}
+	if err := json.Unmarshal([]byte(body), &m); err != nil || m.Name != "Our \"yard\"" || len(m.Icons) != 3 {
+		t.Errorf("manifest: %v %s", err, body)
+	}
+	for _, i := range m.Icons {
+		if code, _ := a.get("/" + i.Src); code != 200 {
+			t.Error(i.Src, code)
+		}
+	}
+	_, sw := a.get("/sw.js")
+	for _, pattern := range []string{"*.js", "*.css", "*.woff2"} {
+		files, _ := fs.Glob(web.FS, pattern)
+		for _, f := range files {
+			if f != "sw.js" && !strings.Contains(sw, "'"+f+"'") {
+				t.Errorf("sw.js does not keep %s", f)
+			}
 		}
 	}
 }
