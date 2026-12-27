@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Home weather</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="brand">
+    <a href="#/" id="name">Home weather</a>
+    <span id="status" class="status" role="status"></span>
+  </div>
+  <nav aria-label="Main">
+    <a href="#/" data-nav="now">Now</a>
+    <a href="#/chart/temp.outdoor" data-nav="chart">Charts</a>
+    <a href="#/history" data-nav="history">History</a>
+    <a href="#/station" data-nav="station">Station</a>
+  </nav>
+  <div class="prefs">
+    <label><span class="hidden">Units</span>
+      <select id="units">
+        <option value="gateway">Gateway units</option>
+        <option value="metric">Metric</option>
+        <option value="us">US</option>
+      </select>
+    </label>
+    <label><span class="hidden">Theme</span>
+      <select id="theme">
+        <option value="">Auto theme</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  </div>
+</header>
+<div id="notice"></div>
+<main id="main" tabindex="-1"></main>
+<div id="tip" class="tip" hidden></div>
+<noscript>This page needs JavaScript to read the weather station.</noscript>
+</body>
+</html>

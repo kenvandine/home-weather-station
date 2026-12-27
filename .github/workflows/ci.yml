@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: for f in web/*.js; do node --check --experimental-default-type=module "$f"; done
+
+  snap:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: canonical/action-build@v1.3.0
+        id: build
+        with:
+          snapcraft-args: --platform ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+          retention-days: 30
+
+  # Install the snap for real and point it at a pretend GW3000.
+  try:
+    needs: snap
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - uses: actions/download-artifact@v4
+        with:
+          name: snap-amd64
+          path: snap-artifact
+      - run: |
+          go build -o /tmp/fake-gateway ./cmd/fake-gateway
+          sudo snap install --dangerous snap-artifact/*.snap
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 localhost:8099/healthz
+          curl -fsS localhost:8099/api/live | jq -e '.configured == false'
+      - name: Read a gateway and import its card
+        run: |
+          sudo sh -c '/tmp/fake-gateway -months 3 -listen 127.0.0.1:8180 -files 127.0.0.1:81 >/tmp/fake.log 2>&1 &'
+          sudo snap set home-weather-station gateway=127.0.0.1:8180 station-name="Test station"
+          for i in $(seq 60); do
+            curl -fsS localhost:8099/api/live > /tmp/live.json || true
+            jq -e '.import.finished > 0' /tmp/live.json && break
+            sleep 1
+          done
+          jq -e '.online and .name == "Test station" and .import.added > 100000 and (.import.error // "") == ""' /tmp/live.json
+          home-weather-station check 127.0.0.1:8180
+      - name: Refuse bad settings, move ports, keep data across a restart
+        run: |
+          ! sudo snap set home-weather-station gateway='not an address'
+          ! sudo snap set home-weather-station port=99999
+          sudo snap set home-weather-station port=8200
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 localhost:8200/api/metrics | jq -e 'length > 20'
+      - if: always()
+        run: |
+          sudo snap logs -n 100 home-weather-station
+          sudo journalctl -k --no-pager | grep -i 'apparmor="DENIED".*home-weather-station' || echo "no denials"
+
+  publish:
+    needs: [test, try]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    env:
+      SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: snap-${{ matrix.arch }}
+      - id: find
+        run: |
+          echo "snap=$(ls *.snap)" >> "$GITHUB_OUTPUT"
+          [ -n "$SNAPCRAFT_STORE_CREDENTIALS" ] || echo "::notice::No SNAPCRAFT_STORE_CREDENTIALS secret, so nothing was published"
+      - uses: snapcore/action-publish@v1
+        if: env.SNAPCRAFT_STORE_CREDENTIALS != ''
+        with:
+          snap: ${{ steps.find.outputs.snap }}
+          release: edge

@@ -1,0 +1,55 @@
+name: home-weather-station
+title: Home Weather Station
+summary: Live dashboard and history for Ecowitt weather stations
+description: |
+  Reads an Ecowitt weather gateway (made for the GW3000) over your local
+  network and serves a web dashboard with current conditions, charts and
+  history. Nothing leaves your network.
+
+  Tell it where the gateway is, then open http://<this machine>:8099
+
+    sudo snap set home-weather-station gateway=192.168.1.50
+
+  Past readings are filled in from the gateway's SD card when it has one.
+
+  Other settings: port, listen, station-name, timezone, gateway-password,
+  poll-interval, record-interval, raw-days, import-sd.
+base: core26
+version: "0.1.0"
+grade: stable
+confinement: strict
+icon: web/icon.svg
+source-code: https://github.com/kenvandine/home-weather-station
+
+platforms:
+  amd64:
+    build-on: [amd64, arm64]
+    build-for: [amd64]
+  arm64:
+    build-on: [amd64, arm64]
+    build-for: [arm64]
+
+apps:
+  home-weather-station:
+    command: bin/home-weather-station
+    plugs: [network]
+  daemon:
+    command: bin/home-weather-station serve
+    daemon: simple
+    restart-condition: always
+    restart-delay: 5s
+    plugs: [network, network-bind]
+
+parts:
+  app:
+    # The program is one static file, so either machine can build for both.
+    plugin: nil
+    source: .
+    build-snaps: [go/1.27/stable]
+    build-environment:
+      - CGO_ENABLED: "0"
+      - GOARCH: $CRAFT_ARCH_BUILD_FOR
+      - GOTOOLCHAIN: local
+    override-build: |
+      go build -trimpath -ldflags "-s -w -X main.version=$CRAFT_PROJECT_VERSION" \
+        -o "$CRAFT_PART_INSTALL/bin/home-weather-station" ./cmd/home-weather-station

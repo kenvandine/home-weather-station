@@ -1,0 +1,7 @@
+/data/
+/parts/
+/stage/
+/prime/
+*.snap
+/home-weather-station
+/fake-gateway
