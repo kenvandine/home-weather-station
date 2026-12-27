@@ -1,0 +1,9 @@
+#!/bin/sh
+# Check the options and write them where the service reads them. A bad value
+# fails here, which makes "snap set" refuse it.
+set -e
+"$SNAP/bin/home-weather-station" snap-configure
+
+if snapctl services "$SNAP_INSTANCE_NAME.daemon" | grep -qw active; then
+  snapctl restart "$SNAP_INSTANCE_NAME.daemon"
+fi
